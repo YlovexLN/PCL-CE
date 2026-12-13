@@ -1,0 +1,86 @@
+name: Build PCL-CE (patched)
+
+# ci 分支只放构建脚本、补丁和声明文档，不存源码。
+# 构建时取 main（跟 release tag）源码，打补丁后用 .NET 10 编译。
+# 产物：PCL-CE-<版本>-patched.7z（exe + 使用与声明.txt），走 artifact，不发 Release。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'scripts/patch.ps1'
+      - '使用与声明.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout release source (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Checkout ci tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ci
+          path: .ci
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Patch source
+        shell: pwsh
+        run: pwsh -NoProfile -File .ci/scripts/patch.ps1 "$env:GITHUB_WORKSPACE"
+
+      - name: Publish
+        shell: pwsh
+        env:
+          PCL_GITHUB_SHA: ${{ github.sha }}
+        run: |
+          dotnet publish "Plain Craft Launcher 2/Plain Craft Launcher 2.csproj" -p:Configuration=Release -p:Platform=x64 -p:DeleteExistingFiles=true -o dist --no-self-contained
+          if ($LASTEXITCODE -ne 0) { throw "publish failed with $LASTEXITCODE" }
+
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -LiteralPath dist -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw 'no exe produced' }
+          $version = (Get-Item -LiteralPath $exe.FullName).VersionInfo.FileVersion
+          $stage = Join-Path $env:GITHUB_WORKSPACE 'pkg'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $stage 'Plain Craft Launcher Community Edition.exe')
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '.ci\使用与声明.txt') -Destination $stage
+          $seven = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+          if (-not $seven) {
+            foreach ($p in @('C:\Program Files\7-Zip\7z.exe', 'C:\Program Files (x86)\7-Zip\7z.exe')) {
+              if (Test-Path -LiteralPath $p) { $seven = $p; break }
+            }
+          }
+          if (-not $seven) { throw '7z not found' }
+          $name = "PCL-CE-$version-patched.7z"
+          $archive = Join-Path $env:GITHUB_WORKSPACE $name
+          Push-Location $stage
+          try {
+            & $seven a -t7z -mx=9 $archive '.\*'
+            if ($LASTEXITCODE -ne 0) { throw "7z failed: $LASTEXITCODE" }
+          } finally { Pop-Location }
+          if (-not (Test-Path -LiteralPath $archive)) { throw 'archive not created' }
+          "archive=$archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCL-CE-patched
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
