@@ -27,12 +27,10 @@ Replace-Exact 'PCL.Core/App/Config.cs' '[ConfigItem<int>("UiCustomType", 0, Conf
 Replace-Exact 'PCL.Core/App/Config.cs' '[ConfigItem<int>("UiCustomPreset", 0, ConfigSource.Local)]' '[ConfigItem<int>("UiCustomPreset", 16, ConfigSource.Local)]'
 
 # 3) 预设表：新增 Notice 类型与 16 号预设
-$f = Get-Text 'PCL.Launcher/Views/Pages/Homepage/HomepagePresetTable.cs'
-$t = $f.Text
-$t = [regex]::Replace($t, 'NewsFeed(\r?\n)\}', "NewsFeed,`r`n`r`n    Notice`r`n}")
-$t = [regex]::Replace($t, '("Setup.Ui.Homepage.Preset.McOfficialFeed", HomepageSourceKind.NewsFeed, null)(\r?\n\s*\];)', { param($m) $m.Groups[1].Value + ",`r`n        new(16, ""Setup.Ui.Homepage.Preset.AntiScam"", HomepageSourceKind.Notice, null)" + $m.Groups[2].Value })
-if ($t -eq $f.Text) { throw 'preset table not patched' }
-Save-Text 'PCL.Launcher/Views/Pages/Homepage/HomepagePresetTable.cs' $t
+Replace-Exact 'PCL.Launcher/Views/Pages/Homepage/HomepagePresetTable.cs' "    NewsFeed`r`n}" "    NewsFeed,`r`n`r`n    Notice`r`n}"
+$p1 = '        new(15, "Setup.Ui.Homepage.Preset.McOfficialFeed", HomepageSourceKind.NewsFeed, null)'
+$p2 = '    ];'
+Replace-Exact 'PCL.Launcher/Views/Pages/Homepage/HomepagePresetTable.cs' ($p1 + "`r`n" + $p2) ($p1 + ",`r`n        new(16, `"Setup.Ui.Homepage.Preset.AntiScam`", HomepageSourceKind.Notice, null)`r`n" + $p2)
 
 # 4) 解析：Notice 分支
 $f = Get-Text 'PCL.Launcher/Views/Pages/Homepage/HomepageContent.cs'
@@ -82,7 +80,9 @@ $t = $t.Substring(0, $idx) + $methods + "`r`n" + $t.Substring($idx)
 Save-Text 'PCL.Launcher/Views/Pages/Homepage/HomepageCardRenderer.cs' $t
 
 # 7) 设置页下拉新增一项
-Replace-Exact 'PCL.Launcher/Views/Pages/Setup/PageSetupUI.axaml' '                            <ui:MyComboBoxItem Content="{loc:Loc Setup.Ui.Homepage.Preset.McOfficialFeed}" />' ('                            <ui:MyComboBoxItem Content="{loc:Loc Setup.Ui.Homepage.Preset.McOfficialFeed}" />' + "`r`n" + '                            <ui:MyComboBoxItem Content="{loc:Loc Setup.Ui.Homepage.Preset.AntiScam}" />')
+$xOld = '                            <ui:MyComboBoxItem Content="{loc:Loc Setup.Ui.Homepage.Preset.McOfficialFeed}" />'
+$xNew = $xOld + "`r`n" + '                            <ui:MyComboBoxItem Content="{loc:Loc Setup.Ui.Homepage.Preset.AntiScam}" />'
+Replace-Exact 'PCL.Launcher/Views/Pages/Setup/PageSetupUI.axaml' $xOld $xNew
 
 # 8) 设置页索引上限 15 -> 16
 Replace-Exact 'PCL.Launcher/ViewModels/Setup/PageSetupUIViewModel.cs' "                Config.Preference.Homepage.SelectedPreset,`r`n                0,`r`n                15);" "                Config.Preference.Homepage.SelectedPreset,`r`n                0,`r`n                16);"
@@ -96,7 +96,7 @@ $locs = @{
 }
 foreach ($rel in $locs.Keys) {
     $old = '    <sys:String x:Key="Setup.Ui.Homepage.Preset.Trivia">' + $locs[$rel][0] + '</sys:String>'
-    $new = $old + "`r`n    <sys:String x:Key=""Setup.Ui.Homepage.Preset.AntiScam"">" + $locs[$rel][1] + '</sys:String>'
+    $new = $old + "`r`n    <sys:String x:Key=`"Setup.Ui.Homepage.Preset.AntiScam`">" + $locs[$rel][1] + '</sys:String>'
     Replace-Exact $rel $old $new
 }
 
