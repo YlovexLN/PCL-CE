@@ -1,8 +1,8 @@
 name: Build PCL-CE (patched)
 
 # ci 分支只放构建脚本、补丁和声明文档，不存源码。
-# 构建时取 dev 源码，打补丁后用 .NET 编译。
-# 产物：PCL-CE-<版本>-patched.7z（启动器 + 使用与声明.txt），走 artifact，不发 Release。
+# 构建时取 dev 源码，打补丁后用 .NET 编译成单文件启动器。
+# 产物：PCL-CE-<版本>-patched.7z（仅一个启动器 exe + 使用与声明.txt），走 artifact，不发 Release。
 
 on:
   workflow_dispatch:
@@ -41,25 +41,30 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File .ci/scripts/patch.ps1 "$env:GITHUB_WORKSPACE"
 
-      - name: Publish
+      - name: Publish single file
         shell: pwsh
         env:
           PCL_GITHUB_SHA: ${{ github.sha }}
         run: |
-          dotnet publish "PCL.Launcher/PCL.Launcher.csproj" -c Release -r win-x64 -p:Platform=x64 --no-self-contained -o dist
+          dotnet publish "PCL.Launcher/PCL.Launcher.csproj" -c Release -r win-x64 -p:Platform=x64 --no-self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
           if ($LASTEXITCODE -ne 0) { throw "publish failed with $LASTEXITCODE" }
+          Get-ChildItem -LiteralPath dist -Force | Select-Object Name,Length | Format-Table -AutoSize | Out-String
 
       - name: Package
         id: package
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -LiteralPath dist -Filter PCL.Launcher.exe | Select-Object -First 1
-          if (-not $exe) { $exe = Get-ChildItem -LiteralPath dist -Filter *.exe | Select-Object -First 1 }
+          $exe = Get-ChildItem -LiteralPath dist -Filter *.exe | Select-Object -First 1
           if (-not $exe) { throw 'no exe produced' }
+          $unexpected = Get-ChildItem -LiteralPath dist -Force | Where-Object { $_.FullName -ne $exe.FullName }
+          if ($unexpected) {
+            $names = ($unexpected | ForEach-Object { $_.Name }) -join ', '
+            throw "single-file publish left extra files: $names"
+          }
           $version = (Get-Item -LiteralPath $exe.FullName).VersionInfo.FileVersion
           $stage = Join-Path $env:GITHUB_WORKSPACE 'pkg'
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -Path (Join-Path $env:GITHUB_WORKSPACE 'dist\*') -Destination $stage -Recurse -Force
+          Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $stage 'PCL2_CE_Release_x64.exe')
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '.ci\使用与声明.txt') -Destination $stage
           $seven = (Get-Command 7z -ErrorAction SilentlyContinue).Source
           if (-not $seven) {
