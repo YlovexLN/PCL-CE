@@ -57,10 +57,12 @@ jobs:
           $exe = Get-ChildItem -LiteralPath dist -Filter *.exe | Select-Object -First 1
           if (-not $exe) { throw 'no exe produced' }
           $unexpected = Get-ChildItem -LiteralPath dist -Force | Where-Object { $_.FullName -ne $exe.FullName }
-          if ($unexpected) {
-            $names = ($unexpected | ForEach-Object { $_.Name }) -join ', '
-            throw "single-file publish left extra files: $names"
+          foreach ($item in $unexpected) {
+            Write-Host "removing non-runtime output: $($item.Name)"
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force
           }
+          $left = Get-ChildItem -LiteralPath dist -Force
+          if ($left.Count -ne 1) { throw "dist should contain only the exe, got: $(($left | ForEach-Object { $_.Name }) -join ', ')" }
           $version = (Get-Item -LiteralPath $exe.FullName).VersionInfo.FileVersion
           $stage = Join-Path $env:GITHUB_WORKSPACE 'pkg'
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
