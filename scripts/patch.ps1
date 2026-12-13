@@ -100,4 +100,7 @@ foreach ($rel in $locs.Keys) {
     Replace-Exact $rel $old $new
 }
 
+# 10) 关闭遥测与哈希校验：去掉生命周期启动特性
+Replace-Exact 'PCL.Core/App/Essentials/TelemetryService.cs' "    [LifecycleStart]`r`n    private static async Task _StartAsync()" "    // [LifecycleStart] 补丁：关闭遥测与哈希校验`r`n    private static async Task _StartAsync()"
+
 Write-Host 'PCL-CE patch done'
