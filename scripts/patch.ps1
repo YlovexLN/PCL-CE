@@ -118,12 +118,12 @@ public static partial class EnvironmentInterop
 {
     private static readonly System.Collections.Generic.Dictionary<string, string?> SecretDictionary = new()
     {
-        ["MS_CLIENT_ID"] = @"{0}",
-        ["CURSEFORGE_API_KEY"] = @"{1}",
+        ["MS_CLIENT_ID"] = @"__MSID__",
+        ["CURSEFORGE_API_KEY"] = @"__CFKEY__",
     };
 }
 '@
-$secretsContent = $secretsTemplate -f $msId, $cfKey
+$secretsContent = $secretsTemplate.Replace('__MSID__', $msId).Replace('__CFKEY__', $cfKey)
 $secretsPath = Join-Path $root 'PCL.Core/Utils/OS/EnvironmentInterop.Secrets.cs'
 [IO.File]::WriteAllText($secretsPath, $secretsContent, (New-Object Text.UTF8Encoding($false)))
 Write-Host 'patched: secrets injected'
