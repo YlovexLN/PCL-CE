@@ -38,16 +38,50 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
-      - name: Extract official release secrets
+      - name: Resolve official release tag
+        id: rel
         shell: pwsh
         run: |
-          # 从官方发版里取 MS Client ID 与 CurseForge API Key（不在仓库里存明文）。
-          $url = 'https://github.com/PCL-Community/PCL-CE/releases/download/v2.15.1/PCL2_CE_Release_x64.exe'
-          $out = Join-Path $env:RUNNER_TEMP 'PCL2_CE_Official.exe'
-          curl.exe -L --fail --retry 3 -o $out $url
-          if ($LASTEXITCODE -ne 0) { throw "official release download failed: $LASTEXITCODE" }
-          node .ci/scripts/extract-keys.mjs $out
-          if ($LASTEXITCODE -ne 0) { throw "secret extraction failed: $LASTEXITCODE" }
+          $tag = ''
+          try {
+            $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/PCL-Community/PCL-CE/releases/latest' -Headers @{ 'User-Agent' = 'dsh' }
+            $tag = $rel.tag_name
+          } catch { }
+          if (-not $tag) { $tag = 'v2.15.1' }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "official release: $tag"
+
+      - name: Restore cached official keys
+        id: keycache
+        uses: actions/cache/restore@v4
+        with:
+          path: .official-keys.env
+          key: pcl-ce-official-keys-${{ steps.rel.outputs.tag }}
+
+      - name: Prepare official keys
+        shell: pwsh
+        run: |
+          $keysFile = Join-Path $env:GITHUB_WORKSPACE '.official-keys.env'
+          if ('${{ steps.keycache.outputs.cache-hit }}' -eq 'true') {
+            Write-Host 'official keys: cache hit'
+            Get-Content -LiteralPath $keysFile -Encoding utf8 | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            Write-Host 'official keys: cache miss, fetching official release'
+            $url = "https://github.com/PCL-Community/PCL-CE/releases/download/${{ steps.rel.outputs.tag }}/PCL2_CE_Release_x64.exe"
+            $out = Join-Path $env:RUNNER_TEMP 'PCL2_CE_Official.exe'
+            curl.exe -L --fail --retry 3 -o $out $url
+            if ($LASTEXITCODE -ne 0) { throw "official release download failed: $LASTEXITCODE" }
+            $lines = node .ci/scripts/extract-keys.mjs $out
+            if ($LASTEXITCODE -ne 0) { throw "secret extraction failed: $LASTEXITCODE" }
+            $lines | Out-File -FilePath $keysFile -Encoding utf8
+          }
+
+      - name: Save official keys cache
+        if: steps.keycache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .official-keys.env
+          key: pcl-ce-official-keys-${{ steps.rel.outputs.tag }}
 
       - name: Patch source
         shell: pwsh
