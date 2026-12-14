@@ -59,7 +59,7 @@ jobs:
           PCL_GITHUB_SHA: ${{ github.sha }}
           PCL_WRITE_SECRET: '1'
         run: |
-          dotnet publish "PCL.Launcher/PCL.Launcher.csproj" -c Release -r win-x64 -p:Platform=x64 --no-self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
+          dotnet publish "PCL.Launcher/PCL.Launcher.csproj" -c Release -r win-x64 -p:Platform=x64 --no-self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist -p:PCL_WRITE_SECRET=1
           if ($LASTEXITCODE -ne 0) { throw "publish failed with $LASTEXITCODE" }
           Get-ChildItem -LiteralPath dist -Force | Select-Object Name,Length | Format-Table -AutoSize | Out-String
 
@@ -69,6 +69,8 @@ jobs:
         run: |
           $exe = Get-ChildItem -LiteralPath dist -Filter *.exe | Select-Object -First 1
           if (-not $exe) { throw 'no exe produced' }
+          node .ci/scripts/extract-keys.mjs $exe.FullName | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "secrets not embedded: $LASTEXITCODE" }
           $unexpected = Get-ChildItem -LiteralPath dist -Force | Where-Object { $_.FullName -ne $exe.FullName }
           foreach ($item in $unexpected) {
             Write-Host "removing non-runtime output: $($item.Name)"
