@@ -53,6 +53,14 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File .ci/scripts/patch.ps1 "$env:GITHUB_WORKSPACE"
 
+      - name: Verify secrets file included
+        shell: pwsh
+        run: |
+          $json = dotnet msbuild PCL.Core/PCL.Core.csproj -getItem:Compile -p:Platform=x64 -p:Configuration=Release
+          if ($LASTEXITCODE -ne 0) { throw "msbuild evaluation failed: $LASTEXITCODE" }
+          $text = ($json -join [Environment]::NewLine)
+          if ($text -notmatch 'EnvironmentInterop\.Secrets\.cs') { throw 'secrets file not in Compile items' }
+          Write-Host 'secrets file included'
       - name: Publish single file
         shell: pwsh
         env:
