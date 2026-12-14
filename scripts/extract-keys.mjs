@@ -1,12 +1,11 @@
-// 从官方 PCL-CE 单文件发版中提取构建期密钥（MS Client ID / CurseForge API Key）。
-// 用法: node extract-keys.mjs <official-release.exe>
-// 输出: GITHUB_ENV 行（PCL_MS_CLIENT_ID=... / PCL_CURSEFORGE_API_KEY=...）
+// 从官方 PCL-CE 单文件发版或已编译的 PCL.Core.dll 中提取构建期密钥。
+// 用法: node extract-keys.mjs <file.exe|PCL.Core.dll>
 import fs from "node:fs";
 import zlib from "node:zlib";
 
 const file = process.argv[2];
 if (!file) {
-  console.error("usage: node extract-keys.mjs <official-release.exe>");
+  console.error("usage: node extract-keys.mjs <file.exe|PCL.Core.dll>");
   process.exit(2);
 }
 
@@ -46,39 +45,47 @@ function parseEntries(start, count) {
   return pos === n ? { entries } : null;
 }
 
-let manifest = null;
-const scanStart = Math.max(0, n - 400_000);
-for (let h = scanStart; h + 16 < n && !manifest; h++) {
-  try {
-    const major = buf.readUInt32LE(h);
-    const minor = buf.readUInt32LE(h + 4);
-    const count = buf.readInt32LE(h + 8);
-    if (major < 5 || major > 9 || minor !== 0 || count <= 0 || count > 5000) continue;
-    let pos = h + 12;
-    const id = read7(pos); pos = id.pos;
-    if (id.v <= 0 || id.v > 64 || pos + id.v > n) continue;
-    const idStr = buf.subarray(pos, pos + id.v).toString("utf8");
-    if (!/^[\x20-\x7e]+$/.test(idStr)) continue;
-    pos += id.v;
-    for (let p = pos; p <= pos + 256 && p + 16 < n && !manifest; p++) {
-      const r = parseEntries(p, count);
-      if (r) manifest = r;
-    }
-  } catch {}
-}
-if (!manifest) {
-  console.error("FAIL: bundle manifest not found");
-  process.exit(3);
+function findManifest() {
+  const scanStart = Math.max(0, n - 400_000);
+  for (let h = scanStart; h + 16 < n; h++) {
+    try {
+      const major = buf.readUInt32LE(h);
+      const minor = buf.readUInt32LE(h + 4);
+      const count = buf.readInt32LE(h + 8);
+      if (major < 5 || major > 9 || minor !== 0 || count <= 0 || count > 5000) continue;
+      let pos = h + 12;
+      const id = read7(pos); pos = id.pos;
+      if (id.v <= 0 || id.v > 64 || pos + id.v > n) continue;
+      const idStr = buf.subarray(pos, pos + id.v).toString("utf8");
+      if (!/^[\x20-\x7e]+$/.test(idStr)) continue;
+      pos += id.v;
+      for (let p = pos; p <= pos + 256 && p + 16 < n; p++) {
+        const r = parseEntries(p, count);
+        if (r) return r;
+      }
+    } catch {}
+  }
+  return null;
 }
 
-const core = manifest.entries.find(e => e.path === "PCL.Core.dll");
-if (!core) {
-  console.error("FAIL: PCL.Core.dll not found in bundle");
-  process.exit(3);
+let core = null;
+const manifest = findManifest();
+if (manifest) {
+  core = manifest.entries.find(e => e.path === "PCL.Core.dll");
+  if (!core) {
+    console.error("FAIL: PCL.Core.dll not found in bundle");
+    process.exit(3);
+  }
+  const raw = buf.subarray(core.off, core.off + (core.csize > 0 ? core.csize : core.size));
+  var data = core.csize > 0 ? zlib.inflateRawSync(raw) : raw;
+} else {
+  // 直接传入托管程序集
+  data = buf;
+  core = { off: 0, size: n, csize: 0, path: file };
 }
-const raw = buf.subarray(core.off, core.off + (core.csize > 0 ? core.csize : core.size));
-const data = core.csize > 0 ? zlib.inflateRawSync(raw) : raw;
+
 const text = data.toString("utf16le");
+console.error("core: size=" + data.length + " csize=" + (core.csize || 0) + " hasDict=" + text.includes("SecretDictionary") + " hasKey=" + text.includes("MS_CLIENT_ID"));
 
 function grab(key, pattern, window = 400) {
   const i = text.indexOf(key);

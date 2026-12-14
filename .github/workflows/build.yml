@@ -77,6 +77,14 @@ jobs:
         run: |
           $exe = Get-ChildItem -LiteralPath dist -Filter *.exe | Select-Object -First 1
           if (-not $exe) { throw 'no exe produced' }
+          $coreDll = 'PCL.Core/bin/Release-x64/net10.0/PCL.Core.dll'
+          if (Test-Path -LiteralPath $coreDll) {
+            node .ci/scripts/extract-keys.mjs $coreDll | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "intermediate core missing secrets: $LASTEXITCODE" }
+            Write-Host 'intermediate core has secrets'
+          } else {
+            Write-Host 'intermediate core dll not found'
+          }
           node .ci/scripts/extract-keys.mjs $exe.FullName | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "secrets not embedded: $LASTEXITCODE" }
           $unexpected = Get-ChildItem -LiteralPath dist -Force | Where-Object { $_.FullName -ne $exe.FullName }
