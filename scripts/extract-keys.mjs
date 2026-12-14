@@ -69,6 +69,7 @@ function findManifest() {
 }
 
 let core = null;
+let data;
 const manifest = findManifest();
 if (manifest) {
   core = manifest.entries.find(e => e.path === "PCL.Core.dll");
@@ -77,23 +78,27 @@ if (manifest) {
     process.exit(3);
   }
   const raw = buf.subarray(core.off, core.off + (core.csize > 0 ? core.csize : core.size));
-  var data = core.csize > 0 ? zlib.inflateRawSync(raw) : raw;
+  data = core.csize > 0 ? zlib.inflateRawSync(raw) : raw;
 } else {
-  // 直接传入托管程序集
   data = buf;
   core = { off: 0, size: n, csize: 0, path: file };
 }
 
-const text = data.toString("utf16le");
-console.error("core: size=" + data.length + " csize=" + (core.csize || 0) + " hasDict=" + text.includes("SecretDictionary") + " hasKey=" + text.includes("MS_CLIENT_ID"));
+function findUtf16(text) {
+  return data.indexOf(Buffer.from(text, "utf16le"));
+}
 
-function grab(key, pattern, window = 400) {
-  const i = text.indexOf(key);
-  if (i < 0) return null;
-  const slice = text.slice(i + key.length, i + key.length + window);
-  const m = slice.match(pattern);
+// 在 UTF-16 字节流中按字节定位，避免整体解码时的奇数偏移问题。
+function grab(key, pattern, window = 1200) {
+  const kp = Buffer.from(key, "utf16le");
+  const at = data.indexOf(kp);
+  if (at < 0) return null;
+  const tail = data.subarray(at + kp.length, Math.min(data.length, at + kp.length + window));
+  const m = tail.toString("utf16le").match(pattern);
   return m ? m[0] : null;
 }
+
+console.error("core: size=" + data.length + " csize=" + (core.csize || 0) + " hasKey=" + (findUtf16("MS_CLIENT_ID") >= 0));
 
 const clientId = grab("MS_CLIENT_ID", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
 const cfKey = grab("CURSEFORGE_API_KEY", /\$2[aby]\$\d{2}\$[A-Za-z0-9./]{40,}/);
