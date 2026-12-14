@@ -60,7 +60,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "msbuild evaluation failed: $LASTEXITCODE" }
           $text = ($json -join [Environment]::NewLine)
           if ($text -notmatch 'EnvironmentInterop\.Secrets\.cs') { throw 'secrets file not in Compile items' }
-          Write-Host 'secrets file included'
+          dotnet build PCL.Core/PCL.Core.csproj -c Release -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { throw "core build failed: $LASTEXITCODE" }
+          $dll = 'PCL.Core/bin/Release-x64/net10.0/PCL.Core.dll'
+          if (-not (Test-Path -LiteralPath $dll)) { throw 'core dll not found' }
+          node .ci/scripts/extract-keys.mjs $dll | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "core build lacks secrets: $LASTEXITCODE" }
+          Write-Host 'core build has secrets'
       - name: Publish single file
         shell: pwsh
         env:
