@@ -11,6 +11,7 @@ on:
     paths:
       - '.github/workflows/build.yml'
       - 'scripts/patch.ps1'
+      - 'scripts/extract-keys.mjs'
       - '使用与声明.txt'
 
 permissions:
@@ -37,6 +38,17 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
+      - name: Extract official release secrets
+        shell: pwsh
+        run: |
+          # 从官方发版里取 MS Client ID 与 CurseForge API Key（不在仓库里存明文）。
+          $url = 'https://github.com/PCL-Community/PCL-CE/releases/download/v2.15.1/PCL2_CE_Release_x64.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'PCL2_CE_Official.exe'
+          curl.exe -L --fail --retry 3 -o $out $url
+          if ($LASTEXITCODE -ne 0) { throw "official release download failed: $LASTEXITCODE" }
+          node .ci/scripts/extract-keys.mjs $out
+          if ($LASTEXITCODE -ne 0) { throw "secret extraction failed: $LASTEXITCODE" }
+
       - name: Patch source
         shell: pwsh
         run: pwsh -NoProfile -File .ci/scripts/patch.ps1 "$env:GITHUB_WORKSPACE"
@@ -45,6 +57,7 @@ jobs:
         shell: pwsh
         env:
           PCL_GITHUB_SHA: ${{ github.sha }}
+          PCL_WRITE_SECRET: '1'
         run: |
           dotnet publish "PCL.Launcher/PCL.Launcher.csproj" -c Release -r win-x64 -p:Platform=x64 --no-self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
           if ($LASTEXITCODE -ne 0) { throw "publish failed with $LASTEXITCODE" }
